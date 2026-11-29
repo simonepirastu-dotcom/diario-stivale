@@ -1,0 +1,16 @@
+{
+  "name": "Diario di bordo · Stivale per il mondo",
+  "short_name": "Diario Stivale",
+  "description": "Diario di viaggio privato: tracce GPX, spese, mezzi, frontiere.",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3eee4",
+  "theme_color": "#2f3d28",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

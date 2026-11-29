@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Diario di bordo · Stivale per il mondo</title>
+<meta name="theme-color" content="#2f3d28">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Diario Stivale">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topbar">
+  <button id="backBtn" class="icon-btn" aria-label="Indietro" hidden>‹</button>
+  <div class="brand">
+    <span class="brand-mark">◆</span>
+    <div><div class="brand-title" id="pageTitle">Diario di bordo</div><div class="brand-sub">Stivale per il mondo</div></div>
+  </div>
+  <span id="netState" class="net" title="Stato connessione"></span>
+</header>
+
+<main id="view"></main>
+
+<nav id="tabbar">
+  <a href="#diario" data-tab="diario"><span>📔</span>Diario</a>
+  <a href="#mappa" data-tab="mappa"><span>🗺️</span>Mappa</a>
+  <a href="#spese" data-tab="spese"><span>💶</span>Spese</a>
+  <a href="#mezzi" data-tab="mezzi"><span>🚙</span>Mezzi</a>
+  <a href="#confini" data-tab="confini"><span>🛂</span>Confini</a>
+  <a href="#altro" data-tab="altro"><span>⚙️</span>Altro</a>
+</nav>
+
+<div id="modal" class="modal" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<input type="file" id="gpxInput" accept=".gpx,application/gpx+xml,application/xml,text/xml,*/*" multiple hidden>
+<input type="file" id="photoInput" accept="image/*" multiple hidden>
+<input type="file" id="backupInput" accept=".json,application/json,*/*" hidden>
+
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
