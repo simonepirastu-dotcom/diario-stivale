@@ -109,3 +109,8 @@ h3{font-size:16px;margin:0}
 code{background:#eee7d8;padding:1px 5px;border-radius:5px;font-size:14px}
 
 [hidden]{display:none!important}
+
+/* v1.0.1: la scheda non sale mai sotto la barra in alto dell'iPhone */
+.modal{padding-top:calc(env(safe-area-inset-top,0px) + 12px)}
+.sheet{max-height:calc(100vh - env(safe-area-inset-top,0px) - 24px)}
+@supports (height:100dvh){.sheet{max-height:calc(100dvh - env(safe-area-inset-top,0px) - 24px)}}

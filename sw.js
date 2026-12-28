@@ -1,5 +1,5 @@
 /* Service worker: fa funzionare l'app senza internet e conserva le mappe già viste */
-const VERSION = 'diario-v1.0.0';
+const VERSION = 'diario-v1.0.1';
 const TILES = 'diario-tiles';
 const MAX_TILES = 6000;
 const SHELL = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest',
@@ -31,11 +31,12 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin === location.origin) {
-    // App: risposta immediata dalla cache, aggiornamento in sottofondo
+    // App: con rete prende sempre la versione aggiornata (max 4 s), senza rete usa la copia salvata
     e.respondWith(caches.open(VERSION).then(async c => {
-      const hit = await c.match(req, {ignoreSearch:true});
-      const net = fetch(req).then(res => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => null);
-      return hit || (await net) || c.match('./index.html');
+      const net = fetch(req, {cache:'no-cache'}).then(res => { if (res.ok) c.put(req, res.clone()); return res; });
+      const timeout = new Promise(r => setTimeout(() => r(null), 4000));
+      try { const res = await Promise.race([net, timeout]); if (res) return res; } catch (err) {}
+      return (await c.match(req, {ignoreSearch:true})) || (await c.match('./index.html')) || net;
     }));
   }
 });

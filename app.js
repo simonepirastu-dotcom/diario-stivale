@@ -2,7 +2,7 @@
    App personale offline (PWA). Tutti i dati restano sul telefono (IndexedDB).
 */
 'use strict';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const DB_NAME = 'stivale-diario';
 const STORES = ['days','tracks','trackpts','photos','photodata','places','expenses','vehicles','maintenance','borders','documents'];
 
@@ -13,7 +13,12 @@ const PLACE_EMOJI = Object.fromEntries(PLACE_TYPES.map(([k,l])=>[k,l.split(' ')[
 const NIGHT_TYPES = ['','Bivacco / campeggio libero','Campeggio','Hotel / ostello','Ospiti da persone del posto','Area sosta','In viaggio (traghetto, notte)','Casa','Altro'];
 const MAINT_TYPES = ['Tagliando','Olio motore','Filtri','Pneumatici','Freni','Catena / trasmissione','Batteria','Sospensioni','Elettrico','Riparazione guasto','Ingrassaggio / controlli','Altro'];
 const VEHICLE_TYPES = [['4x4','4x4'],['moto','Moto'],['altro','Altro']];
-const PAY_METHODS = ['Carta','Contanti','Bonifico / app','Altro'];
+const PAY_METHODS = [['Contanti','Contanti'],['Bancomat','Bancomat'],['Carta di debito','Carta di debito'],['Carta di credito','Carta di credito'],['Carta','Carta (non specificata)'],['Bonifico / app','Bonifico / app'],['Altro','Altro']];
+/* Traghetto, aereo e treno: mezzi "pubblici". Non sono nell'archivio dei mezzi, quindi i loro km
+   entrano solo nel totale del viaggio e mai nei km di SimBa, Nala o degli altri mezzi propri. */
+const TRANSPORTS = [['tr:traghetto','⛴️ Traghetto'],['tr:aereo','✈️ Aereo'],['tr:treno','🚆 Treno']];
+const TRANSPORT_NAME = Object.fromEntries(TRANSPORTS);
+const isTransport = id => typeof id === 'string' && id.startsWith('tr:');
 const CURRENCIES = 'EUR USD GBP CHF NOK SEK DKK ISK PLN CZK HUF RON BGN RSD BAM MKD ALL TRY GEL AMD AZN RUB KZT UZS KGS TJS TMT MNT CNY JPY KRW INR NPR PKR IRR AED OMR SAR JOD EGP MAD TND DZD XOF XAF NGN GHS KES TZS UGX ETB ZAR NAD BWP ZMW MZN MWK THB LAK KHR VND MYR SGD IDR PHP AUD NZD CAD MXN GTQ CRC PAB COP PEN BOB CLP ARS UYU PYG BRL'.split(' ');
 const COUNTRIES = 'Italia|Francia|Svizzera|Austria|Slovenia|Croazia|Bosnia ed Erzegovina|Montenegro|Serbia|Kosovo|Albania|Macedonia del Nord|Grecia|Bulgaria|Romania|Moldavia|Ungheria|Slovacchia|Repubblica Ceca|Polonia|Germania|Paesi Bassi|Belgio|Lussemburgo|Danimarca|Norvegia|Svezia|Finlandia|Islanda|Estonia|Lettonia|Lituania|Ucraina|Bielorussia|Regno Unito|Irlanda|Spagna|Portogallo|Andorra|Monaco|San Marino|Malta|Cipro|Turchia|Georgia|Armenia|Azerbaigian|Russia|Kazakistan|Uzbekistan|Kirghizistan|Tagikistan|Turkmenistan|Mongolia|Cina|Giappone|Corea del Sud|India|Nepal|Bhutan|Pakistan|Bangladesh|Sri Lanka|Iran|Iraq|Siria|Libano|Giordania|Israele|Arabia Saudita|Emirati Arabi Uniti|Oman|Qatar|Kuwait|Bahrein|Yemen|Egitto|Libia|Tunisia|Algeria|Marocco|Mauritania|Senegal|Gambia|Guinea|Guinea-Bissau|Sierra Leone|Liberia|Costa d\'Avorio|Mali|Burkina Faso|Ghana|Togo|Benin|Niger|Nigeria|Camerun|Ciad|Repubblica Centrafricana|Gabon|Congo|Rep. Dem. del Congo|Angola|Namibia|Botswana|Sudafrica|Lesotho|Eswatini|Mozambico|Zimbabwe|Zambia|Malawi|Tanzania|Kenya|Uganda|Ruanda|Burundi|Etiopia|Eritrea|Gibuti|Somalia|Sudan|Sud Sudan|Madagascar|Thailandia|Laos|Cambogia|Vietnam|Myanmar|Malesia|Singapore|Indonesia|Filippine|Timor Est|Australia|Nuova Zelanda|Papua Nuova Guinea|Canada|Stati Uniti|Messico|Guatemala|Belize|Honduras|El Salvador|Nicaragua|Costa Rica|Panama|Colombia|Venezuela|Ecuador|Perù|Bolivia|Cile|Argentina|Uruguay|Paraguay|Brasile|Guyana|Suriname|Guyana francese|Cuba|Antartide'.split('|');
 
@@ -132,6 +137,7 @@ function openModal(title, body, buttons = []) {
   m.onclick = e => { if (e.target === m) closeModal(); };
   const foot = $('.sheet-f', m);
   if (!buttons.length) foot.remove();
+  else { const c = document.createElement('button'); c.className = 'btn ghost'; c.textContent = 'Annulla'; c.onclick = closeModal; foot.appendChild(c); }
   buttons.forEach(b => {
     const el = document.createElement('button'); el.className = 'btn ' + (b.cls || ''); el.textContent = b.label;
     el.onclick = async () => { el.disabled = true; try { const r = await b.onClick(m); if (r !== false) closeModal(); } catch (e) { console.error(e); toast('Errore: ' + e.message); } el.disabled = false; };
@@ -332,6 +338,8 @@ async function showPhoto(id) {
 /* ================= Dati aggregati ================= */
 async function vehicles() { return (await all('vehicles')).sort((a, b) => (a.order || 0) - (b.order || 0)); }
 async function vehicleOptions(withEmpty = true) { const v = await vehicles(); return [...(withEmpty ? [['', '—']] : []), ...v.map(x => [x.id, x.name])]; }
+async function trackVehicleOptions() { return [...await vehicleOptions(), ...TRANSPORTS]; }
+function vehicleName(id, vmap) { return isTransport(id) ? TRANSPORT_NAME[id] : vmap[id]?.name; }
 function payerOptions() { return [...S.travelers, 'Cassa comune']; }
 function dayKm(day, tracks) { if (day && num(day.km) !== null) return day.km; return tracks.reduce((s, t) => s + (t.distanceKm || 0), 0); }
 
@@ -405,7 +413,7 @@ function makeMap(el) {
   maps.push(m); return m;
 }
 const VCOLORS = {'4x4':'#d9692b', 'moto':'#2f6db3', 'altro':'#7a4fb3'};
-function trackColor(t, vmap) { const v = vmap[t.vehicleId]; return v ? (VCOLORS[v.type] || '#7a4fb3') : '#3f5135'; }
+function trackColor(t, vmap) { if (isTransport(t.vehicleId)) return '#0e8a8a'; const v = vmap[t.vehicleId]; return v ? (VCOLORS[v.type] || '#7a4fb3') : '#3f5135'; }
 function photoIcon(p) { return L.divIcon({className:'', html:`<img class="photo-pin" src="${p.thumb}">`, iconSize:[38, 38], iconAnchor:[19, 19]}); }
 function emojiIcon(e) { return L.divIcon({className:'', html:`<div class="emoji-pin">${e}</div>`, iconSize:[26, 26], iconAnchor:[13, 24]}); }
 
@@ -433,7 +441,7 @@ function pickGPX(date) { const i = $('#gpxInput'); i.value = ''; i.onchange = ()
 function pickPhotos(date) { const i = $('#photoInput'); i.value = ''; i.onchange = () => i.files.length && importPhotos([...i.files], date); i.click(); }
 
 async function expenseForm(e = {}, preset = {}) {
-  const isNew = !e.id; const vals = Object.assign({date:todayStr(), currency:S.lastCurrency || 'EUR', category:'Altro', paidBy:payerOptions()[0], payMethod:'Carta', fullTank:true}, preset, e);
+  const isNew = !e.id; const vals = Object.assign({date:todayStr(), currency:S.lastCurrency || 'EUR', category:'Altro', paidBy:payerOptions()[0], payMethod:S.lastPayMethod || 'Contanti', fullTank:true}, preset, e);
   const fuel = v => v.category === 'Carburante';
   const fields = [
     {k:'date', label:'Data', type:'date'},
@@ -454,7 +462,7 @@ async function expenseForm(e = {}, preset = {}) {
       if (!num(v.amount)) { toast('Inserisci l\'importo'); return false; }
       v.currency = (v.currency || 'EUR').toUpperCase().slice(0, 3);
       if (v.currency !== 'EUR' && !S.rates[v.currency]) toast(`Ricorda di impostare il cambio per ${v.currency} in Altro`);
-      saveSetting('lastCurrency', v.currency);
+      saveSetting('lastCurrency', v.currency); if (v.payMethod) saveSetting('lastPayMethod', v.payMethod);
       await put('expenses', Object.assign(e, v)); toast('Spesa salvata');
     },
     onDelete: isNew ? null : () => remove('expenses', e.id)});
@@ -539,6 +547,27 @@ async function maintForm(vid, m = {}) {
     onDelete: m.id ? () => remove('maintenance', m.id) : null});
 }
 
+async function moveForm(m = {}, preset = {}) {
+  const isNew = !m.id;
+  const fields = [
+    {k:'vehicleId', label:'Mezzo', type:'select', options:TRANSPORTS},
+    {k:'date', label:'Data', type:'date'},
+    {k:'from', label:'Da', ph:'es. Bari'},
+    {k:'to', label:'A', ph:'es. Igoumenitsa'},
+    {k:'distanceKm', label:'Km percorsi', type:'number', help:'Contano nel totale del viaggio, non nei km di SimBa, Nala o degli altri vostri mezzi'},
+    {k:'notes', label:'Note (compagnia, orari, posto auto/moto…)', type:'textarea', rows:2}
+  ];
+  formModal({title:isNew ? '⛴️ Traghetto, aereo o treno' : 'Modifica spostamento', fields, vals:Object.assign({vehicleId:'tr:traghetto', date:todayStr()}, preset, m),
+    extra:'<p class="small muted">Il costo del biglietto registralo come spesa, categoria “Traghetti e trasporti”.</p>',
+    onSave: async v => {
+      if (!num(v.distanceKm)) { toast('Inserisci i km'); return false; }
+      const name = `${TRANSPORT_NAME[v.vehicleId]} ${[v.from, v.to].filter(Boolean).join(' → ')}`.trim();
+      await put('tracks', Object.assign(m, v, {id:m.id || 'mov-' + uid(), manual:true, name, count:0, lite:[], movingMs:0, start:null, end:null, eleMin:null, eleMax:null}));
+      toast('Spostamento salvato');
+    },
+    onDelete: isNew ? null : () => remove('tracks', m.id)});
+}
+
 /* ================= VISTA: Diario ================= */
 async function vDiario() {
   setTitle('Diario di bordo');
@@ -595,7 +624,7 @@ async function vGiorno(date) {
     {k:'title', label:'Titolo della giornata', ph:'es. Attraverso le Alpi Dinariche'},
     {k:'from', label:'Partenza da'}, {k:'to', label:'Arrivo a'},
     {k:'country', label:'Paese/i', list:'countries', ph:'es. Albania'},
-    {k:'vehicle', label:'Con cosa abbiamo viaggiato', type:'select', options:['', '4x4', 'Moto', '4x4 + moto', 'A piedi', 'Traghetto / altro', 'Fermi']},
+    {k:'vehicle', label:'Con cosa abbiamo viaggiato', type:'select', options:['', '4x4', 'Moto', '4x4 + moto', 'A piedi', 'Traghetto', 'Aereo', 'Treno', 'Traghetto / altro', 'Fermi']},
     {k:'km', label:`Km percorsi${autoKm ? ` (dalle tracce: ${fmtNum(autoKm, 1)} — lascia vuoto per usarli)` : ''}`, type:'number'},
     {k:'night', label:'Dove abbiamo dormito', type:'select', options:NIGHT_TYPES},
     {k:'nightPlace', label:'Nome del posto per la notte'},
@@ -610,11 +639,11 @@ async function vGiorno(date) {
   <div class="card"><h3>${fmtDateLong(date)}</h3>
     <div class="chips" style="margin-bottom:6px"><span class="chip">🛣️ ${fmtNum(dayKm(day, tracks), 1)} km</span>${tracks.length ? `<span class="chip">🛰️ ${tracks.length} tracce</span>` : ''}${expenses.length ? `<span class="chip">💶 ${fmtNum(expTot, 2)} €</span>` : ''}</div>
     <div id="dayMap" class="map"></div>
-    <div class="btns"><button class="btn sm" id="gGpx">🛰️ Importa GPX</button><button class="btn sm" id="gPhoto">📷 Foto</button><button class="btn sm" id="gPlace">📍 Punto</button><button class="btn sm" id="gExp">💶 Spesa</button><button class="btn sm" id="gBorder">🛂 Frontiera</button></div>
+    <div class="btns"><button class="btn sm" id="gGpx">🛰️ Importa GPX</button><button class="btn sm" id="gPhoto">📷 Foto</button><button class="btn sm" id="gPlace">📍 Punto</button><button class="btn sm" id="gExp">💶 Spesa</button><button class="btn sm" id="gBorder">🛂 Frontiera</button><button class="btn sm" id="gMove">⛴️ Traghetto / aereo / treno</button></div>
   </div>
   <div class="card"><h3>📝 Diario del giorno</h3><div id="dayForm" style="margin-top:10px">${fields.map(f => fieldHTML(f, d[f.k])).join('')}${datalists()}</div><button class="btn accent block" id="saveDay">Salva giornata</button></div>
   ${photos.length ? `<div class="card"><h3>📷 Foto (${photos.length})</h3><div class="photos">${photos.sort((a, b) => (a.time || 0) - (b.time || 0)).map(p => `<img src="${p.thumb}" data-photo="${p.id}" alt="${esc(p.caption)}">`).join('')}</div></div>` : ''}
-  ${tracks.length ? `<div class="card"><h3>🛰️ Tracce</h3><ul class="list">${tracks.sort((a, b) => (a.start || 0) - (b.start || 0)).map(t => `<li class="tap" data-track="${t.id}"><div class="main"><div class="t">${esc(t.name)}</div><div class="s">${t.start ? fmtTime(t.start) + '–' + fmtTime(t.end) + ' · ' : ''}in movimento ${fmtDur(t.movingMs)} · ${esc(vmap[t.vehicleId]?.name || 'mezzo non indicato')}${t.eleMax !== null ? ` · quota max ${fmtNum(t.eleMax)} m` : ''}</div></div><div class="v">${fmtNum(t.distanceKm, 1)} km</div></li>`).join('')}</ul></div>` : ''}
+  ${tracks.length ? `<div class="card"><h3>🛰️ Tracce</h3><ul class="list">${tracks.sort((a, b) => (a.start || 0) - (b.start || 0)).map(t => `<li class="tap" data-track="${t.id}"><div class="main"><div class="t">${esc(t.name)}</div><div class="s">${t.start ? fmtTime(t.start) + '–' + fmtTime(t.end) + ' · ' : ''}${t.manual ? 'inserito a mano' : 'in movimento ' + fmtDur(t.movingMs)} · ${esc(vehicleName(t.vehicleId, vmap) || 'mezzo non indicato')}${t.eleMax !== null ? ` · quota max ${fmtNum(t.eleMax)} m` : ''}</div></div><div class="v">${fmtNum(t.distanceKm, 1)} km</div></li>`).join('')}</ul></div>` : ''}
   ${places.length ? `<div class="card"><h3>📍 Punti</h3><ul class="list">${places.map(p => `<li class="tap" data-place="${p.id}"><div class="main"><div class="t">${PLACE_EMOJI[p.type] || '📍'} ${esc(p.name || 'Punto')}</div><div class="s">${esc(p.notes || '')}</div></div></li>`).join('')}</ul></div>` : ''}
   ${expenses.length ? `<div class="card"><h3>💶 Spese</h3><ul class="list">${expenses.map(e => `<li class="tap" data-exp="${e.id}"><div class="main"><div class="t">${esc(e.desc || e.category)}</div><div class="s">${esc(e.category)} · ${esc(e.paidBy || '')}${e.liters ? ` · ${fmtNum(e.liters, 1)} L` : ''}</div></div><div class="v">${fmtNum(e.amount, 2)} ${esc(e.currency)}</div></li>`).join('')}</ul></div>` : ''}
   ${borders.length ? `<div class="card"><h3>🛂 Frontiere</h3><ul class="list">${borders.map(b => `<li class="tap" data-border="${b.id}"><div class="main"><div class="t">${esc(b.fromCountry)} → ${esc(b.toCountry)}</div><div class="s">${esc(b.post || '')}${b.waitMin ? ` · ${b.waitMin} min` : ''}</div></div></li>`).join('')}</ul></div>` : ''}
@@ -625,13 +654,15 @@ async function vGiorno(date) {
   $('#gGpx').onclick = () => pickGPX(date); $('#gPhoto').onclick = () => pickPhotos(date);
   $('#gPlace').onclick = async () => { try { toast('⏳ GPS…'); const c = await getPos(); placeForm({}, {date, lat:+c.latitude.toFixed(6), lon:+c.longitude.toFixed(6)}); } catch (e) { placeForm({}, {date}); } };
   $('#gExp').onclick = () => expenseForm({}, {date}); $('#gBorder').onclick = () => borderForm({date});
+  $('#gMove').onclick = () => moveForm({}, {date});
   $$('[data-photo]').forEach(i => i.onclick = () => showPhoto(i.dataset.photo));
   $$('[data-place]').forEach(i => i.onclick = async () => placeForm(await get('places', i.dataset.place)));
   $$('[data-exp]').forEach(i => i.onclick = async () => expenseForm(await get('expenses', i.dataset.exp)));
   $$('[data-border]').forEach(i => i.onclick = async () => borderForm(await get('borders', i.dataset.border)));
   $$('[data-track]').forEach(i => i.onclick = async () => {
     const t = await get('tracks', i.dataset.track);
-    formModal({title:'Traccia', fields:[{k:'name', label:'Nome'}, {k:'vehicleId', label:'Mezzo', type:'select', options:await vehicleOptions()}], vals:t,
+    if (t.manual) return moveForm(t);
+    formModal({title:'Traccia', fields:[{k:'name', label:'Nome'}, {k:'vehicleId', label:'Mezzo', type:'select', options:await trackVehicleOptions(), help:'Se la traccia è stata registrata su traghetto, aereo o treno, sceglilo qui: i suoi km non verranno contati per i vostri mezzi.'}], vals:t,
       extra:`<p class="small muted">${fmtNum(t.distanceKm, 2)} km · ${t.count} punti · file: ${esc(t.source || '')}</p><button class="btn ghost sm" id="expOne">⬇️ Esporta questa traccia in GPX</button><br><br>`,
       onSave: async v => { Object.assign(t, v); await put('tracks', t); },
       onDelete: async () => { await remove('tracks', t.id); await remove('trackpts', t.id); }});
@@ -807,7 +838,7 @@ async function vAltro() {
     <div class="stat"><div class="n">${longest && longest.km ? fmtNum(longest.km) : '–'}</div><div class="l">Tappa più lunga ${longest && longest.km ? '(' + fmtDate(longest.date) + ')' : ''}</div></div>
     <div class="stat"><div class="n">${(await all('photos')).length}</div><div class="l">Foto nel diario</div></div>
   </div>
-  ${vs.length ? `<div class="card" style="margin-top:12px"><h3>Km per mezzo (da GPS)</h3><ul class="list">${vs.map(v => `<li><div class="main">${esc(v.name)}</div><div class="v">${fmtNum(tracks.filter(t => t.vehicleId === v.id).reduce((s, t) => s + t.distanceKm, 0))} km</div></li>`).join('')}<li><div class="main muted">Non indicato</div><div class="v">${fmtNum(tracks.filter(t => !vs.some(v => v.id === t.vehicleId)).reduce((s, t) => s + t.distanceKm, 0))} km</div></li></ul></div>` : ''}
+  ${vs.length ? `<div class="card" style="margin-top:12px"><h3>Km per mezzo</h3><ul class="list">${vs.map(v => `<li><div class="main">${esc(v.name)}</div><div class="v">${fmtNum(tracks.filter(t => t.vehicleId === v.id).reduce((s, t) => s + t.distanceKm, 0))} km</div></li>`).join('')}${TRANSPORTS.map(([id, name]) => { const k = tracks.filter(t => t.vehicleId === id).reduce((s, t) => s + t.distanceKm, 0); return k ? `<li><div class="main">${name}</div><div class="v">${fmtNum(k)} km</div></li>` : ''; }).join('')}<li><div class="main muted">Non indicato</div><div class="v">${fmtNum(tracks.filter(t => !isTransport(t.vehicleId) && !vs.some(v => v.id === t.vehicleId)).reduce((s, t) => s + t.distanceKm, 0))} km</div></li></ul><p class="small muted" style="margin-bottom:0">Traghetto, aereo e treno contano nel totale del viaggio, non nei km dei vostri mezzi.</p></div>` : ''}
   ${Object.keys(nights).length ? `<div class="card"><h3>Notti</h3><ul class="list">${Object.entries(nights).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<li><div class="main">${esc(k)}</div><div class="v">${n}</div></li>`).join('')}</ul></div>` : ''}
 
   <h2>💾 Backup e sincronizzazione</h2>
@@ -905,7 +936,7 @@ async function importBackup(file) {
 }
 async function exportGPX(from, to, onlyTrack) {
   if (!from || !to) return toast('Scegli le date');
-  const tracks = (await all('tracks')).filter(t => t.date >= from && t.date <= to && (!onlyTrack || t.id === onlyTrack)).sort((a, b) => a.date.localeCompare(b.date) || (a.start || 0) - (b.start || 0));
+  const tracks = (await all('tracks')).filter(t => !t.manual && t.date >= from && t.date <= to && (!onlyTrack || t.id === onlyTrack)).sort((a, b) => a.date.localeCompare(b.date) || (a.start || 0) - (b.start || 0));
   const places = onlyTrack ? [] : (await all('places')).filter(p => p.date >= from && p.date <= to);
   if (!tracks.length && !places.length) return toast('Nessuna traccia nel periodo');
   const x = s => esc(s);
@@ -936,6 +967,10 @@ async function init() {
   $('#backBtn').onclick = () => history.length > 1 ? history.back() : (location.hash = '#diario');
   addEventListener('hashchange', () => route());
   route();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW', e));
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    const had = !!navigator.serviceWorker.controller; let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => r.update()).catch(e => console.warn('SW', e));
+  }
 }
 init().catch(e => { document.body.innerHTML = `<p style="padding:20px">Impossibile avviare l'app: ${esc(e.message)}</p>`; });
