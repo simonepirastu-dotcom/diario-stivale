@@ -1,5 +1,5 @@
 /* Service worker: fa funzionare l'app senza internet e conserva le mappe già viste */
-const VERSION = 'diario-v1.0.1';
+const VERSION = 'diario-v1.0.2';
 const TILES = 'diario-tiles';
 const MAX_TILES = 6000;
 const SHELL = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest',

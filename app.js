@@ -2,7 +2,7 @@
    App personale offline (PWA). Tutti i dati restano sul telefono (IndexedDB).
 */
 'use strict';
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.0.2';
 const DB_NAME = 'stivale-diario';
 const STORES = ['days','tracks','trackpts','photos','photodata','places','expenses','vehicles','maintenance','borders','documents'];
 
@@ -923,8 +923,12 @@ async function importBackup(file) {
   if (j.app !== 'stivale-diario' || !j.data) return toast('Questo non è un backup del Diario');
   if (!confirm(`Unire il backup${j.device ? ' di “' + j.device + '”' : ''} del ${new Date(j.exportedAt).toLocaleString('it-IT')}?\nI dati più recenti vincono, nulla viene duplicato.`)) return;
   let added = 0, updated = 0;
+  const vmapIn = await unifyVehicles(j.data.vehicles || []);
+  const merged = Object.keys(vmapIn).length;
   for (const s of STORES) {
-    for (const r of (j.data[s] || [])) {
+    for (let r of (j.data[s] || [])) {
+      if (s === 'vehicles' && vmapIn[r.id]) continue; // stesso mezzo già presente: non lo duplico
+      if (r.vehicleId && vmapIn[r.vehicleId]) r = Object.assign({}, r, {vehicleId:vmapIn[r.vehicleId]});
       const cur = await getRaw(s, r.id);
       if (!cur) { await putRaw(s, r); added++; }
       else if ((r.updatedAt || 0) > (cur.updatedAt || 0)) { await putRaw(s, r); updated++; }
@@ -932,7 +936,37 @@ async function importBackup(file) {
   }
   if (j.settings?.rates) await saveSetting('rates', Object.assign({}, j.settings.rates, S.rates));
   if (j.settings?.tripStart && !S.tripStart) await saveSetting('tripStart', j.settings.tripStart);
-  toast(`✅ Unione completata: ${added} nuovi, ${updated} aggiornati`, 4500); refresh();
+  toast(`✅ Unione completata: ${added} nuovi, ${updated} aggiornati${merged ? ` · ${merged} mezzi riconosciuti come già presenti` : ''}`, 5000); refresh();
+}
+/* Mezzi con lo stesso nome e tipo sui due telefoni sono lo STESSO mezzo (es. i "4x4" e "Moto" creati
+   da ciascun telefono al primo avvio). Invece di duplicarli li unisco: entrambi i telefoni finiscono per
+   usare lo stesso codice (il più "piccolo" dei due), così le sincronizzazioni successive restano pulite. */
+const vehicleKey = v => `${String(v.name || '').trim().toLowerCase()}|${v.type || ''}`;
+async function remapVehicle(fromId, toId) {
+  for (const st of ['tracks', 'expenses', 'maintenance']) {
+    for (const r of await all(st, true)) if (r.vehicleId === fromId) { r.vehicleId = toId; await putRaw(st, r); }
+  }
+  if (S.defaultVehicle === fromId) await saveSetting('defaultVehicle', toId);
+}
+async function unifyVehicles(incoming) {
+  const map = {}; // codice in arrivo -> codice locale da usare
+  for (const v of incoming) {
+    if (v.deleted || await getRaw('vehicles', v.id)) continue;
+    const local = (await all('vehicles')).find(l => vehicleKey(l) === vehicleKey(v));
+    if (!local) continue;
+    const odo = Math.max(num(local.odometer) || 0, num(v.odometer) || 0) || null;
+    const newer = (v.updatedAt || 0) > (local.updatedAt || 0) ? v : local;
+    if (v.id < local.id) {
+      // il codice che arriva diventa quello comune: sposto qui sotto tutti i dati del mezzo locale
+      await putRaw('vehicles', Object.assign({}, local, newer, {id:v.id, odometer:odo, updatedAt:Date.now()}));
+      await remapVehicle(local.id, v.id);
+      await putRaw('vehicles', {id:local.id, deleted:true, updatedAt:Date.now()});
+    } else {
+      map[v.id] = local.id;
+      if (odo !== (num(local.odometer) || null) || newer === v) await putRaw('vehicles', Object.assign({}, local, newer, {id:local.id, odometer:odo, updatedAt:Date.now()}));
+    }
+  }
+  return map;
 }
 async function exportGPX(from, to, onlyTrack) {
   if (!from || !to) return toast('Scegli le date');
